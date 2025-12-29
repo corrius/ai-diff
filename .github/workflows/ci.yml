@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install Node deps
+        run: npm ci
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Version check
+        run: npm run test:versions
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Rust lint
+        run: npm run lint:rust
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Server tests
+        run: npm run test:server
+
+      - name: Install Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: E2E tests
+        run: npm run test:e2e
+
+      - name: Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml

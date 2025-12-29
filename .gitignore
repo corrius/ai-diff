@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.env.*
+test-results/
+playwright-report/
+coverage/
+pnpm-lock.yaml
+yarn.lock
+.DS_Store

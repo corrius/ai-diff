@@ -1,0 +1,121 @@
+:root {
+  color-scheme: light;
+  --paper: #fef8ed;
+  --paper-strong: #f6efe2;
+  --panel: #fffdf8;
+  --panel-soft: #f3ede1;
+  --panel-border: #e2d8c8;
+  --ink: #15120e;
+  --muted: #6a5f52;
+  --accent: #f4c680;
+  --accent-soft: #f9d9a5;
+  --accent-strong: #f2b45a;
+  --shadow-soft: 0 18px 34px rgba(18, 14, 9, 0.12);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: radial-gradient(circle at top, #fff5dc 0%, #f2eadf 40%, #e9e0d4 100%);
+  color: var(--ink);
+  font-family: "Space Grotesk", "IBM Plex Sans", "Segoe UI", "Helvetica Neue",
+    sans-serif;
+  min-height: 100vh;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5 {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+input,
+textarea,
+select {
+  font-family: inherit;
+  font-size: 0.95rem;
+  padding: 0.55rem 0.8rem;
+  border-radius: 12px;
+  border: 1px solid var(--panel-border);
+  background: var(--paper-strong);
+  color: var(--ink);
+  outline: none;
+  transition: border 0.2s ease, box-shadow 0.2s ease;
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  border-color: var(--accent-strong);
+  box-shadow: 0 0 0 3px rgba(244, 198, 128, 0.3);
+}
+
+button {
+  font-family: inherit;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(79, 66, 52, 0.2);
+  border-radius: 999px;
+}
+
+.error-screen {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 2rem;
+}
+
+.error-card {
+  max-width: 520px;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 20px;
+  padding: 2rem;
+  box-shadow: var(--shadow-soft);
+  text-align: center;
+}
+
+.error-card h1 {
+  margin: 0 0 0.5rem;
+  font-size: 1.6rem;
+}
+
+.error-card p {
+  margin: 0 0 1.25rem;
+  color: var(--muted);
+}
+
+.error-stack {
+  background: var(--paper-strong);
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  padding: 0.75rem;
+  font-size: 0.8rem;
+  text-align: left;
+  white-space: pre-wrap;
+  margin-bottom: 1.25rem;
+}
