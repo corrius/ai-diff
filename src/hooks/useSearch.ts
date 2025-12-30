@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
 import { getLineNodes } from "../utils/diffDom";
+import { SEARCH_DEBOUNCE_MS } from "../constants";
 
 type UseSearchParams = {
   getDiffRoot: () => ParentNode | null;
-  searchInputRef: React.RefObject<HTMLInputElement>;
+  searchInputRef: React.RefObject<HTMLInputElement | null>;
   patch: string;
   contents?: string;
 };
@@ -18,6 +19,8 @@ export function useSearch({
   const [searchTerm, setSearchTerm] = useState("");
   const [searchResults, setSearchResults] = useState<HTMLElement[]>([]);
   const [searchIndex, setSearchIndex] = useState(0);
+  const lastHighlightRef = useRef<HTMLElement | null>(null);
+  const searchTermRef = useRef(searchTerm);
 
   const focusSearch = useCallback(() => {
     searchInputRef.current?.focus();
@@ -38,11 +41,26 @@ export function useSearch({
         const text = node.textContent?.toLowerCase() || "";
         return text.includes(lowerTerm);
       });
-      setSearchResults(matches as HTMLElement[]);
+      setSearchResults(matches);
       setSearchIndex(0);
     },
     [getDiffRoot]
   );
+
+  const clearHighlights = useCallback(() => {
+    const lastHighlight = lastHighlightRef.current;
+    if (lastHighlight?.classList.contains("ai-diff-search-hit")) {
+      lastHighlight.classList.remove("ai-diff-search-hit");
+    }
+    lastHighlightRef.current = null;
+    const root = getDiffRoot();
+    if (!root) {
+      return;
+    }
+    Array.from(root.querySelectorAll(".ai-diff-search-hit")).forEach((node) => {
+      node.classList.remove("ai-diff-search-hit");
+    });
+  }, [getDiffRoot]);
 
   const highlightSearchResult = useCallback(
     (index: number) => {
@@ -50,18 +68,15 @@ export function useSearch({
       if (!root || searchResults.length === 0) {
         return;
       }
-      Array.from(root.querySelectorAll(".ai-diff-search-hit")).forEach(
-        (node) => {
-          node.classList.remove("ai-diff-search-hit");
-        }
-      );
+      clearHighlights();
       const target = searchResults[index];
       if (target) {
         target.classList.add("ai-diff-search-hit");
+        lastHighlightRef.current = target;
         target.scrollIntoView({ block: "center" });
       }
     },
-    [getDiffRoot, searchResults]
+    [clearHighlights, getDiffRoot, searchResults]
   );
 
   const moveSearch = useCallback(
@@ -98,17 +113,35 @@ export function useSearch({
   );
 
   useEffect(() => {
-    const timeout = window.setTimeout(() => {
-      rebuildSearchResults(searchTerm);
-    }, 30);
-    return () => window.clearTimeout(timeout);
-  }, [rebuildSearchResults, searchTerm, patch, contents]);
+    searchTermRef.current = searchTerm;
+  }, [searchTerm]);
 
   useEffect(() => {
-    if (searchResults.length > 0) {
-      highlightSearchResult(searchIndex);
+    const timeout = window.setTimeout(() => {
+      rebuildSearchResults(searchTerm);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timeout);
+  }, [rebuildSearchResults, searchTerm]);
+
+  useEffect(() => {
+    const term = searchTermRef.current;
+    // Keep patch/contents updates reactive without re-running on every keystroke.
+    const rafId = window.requestAnimationFrame(() => {
+      rebuildSearchResults(term);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [rebuildSearchResults, patch, contents]);
+
+  useEffect(() => {
+    if (searchResults.length === 0) {
+      clearHighlights();
+      return;
     }
-  }, [highlightSearchResult, searchResults, searchIndex]);
+    highlightSearchResult(searchIndex);
+    return () => {
+      clearHighlights();
+    };
+  }, [clearHighlights, highlightSearchResult, searchResults, searchIndex]);
 
   return {
     searchTerm,

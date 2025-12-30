@@ -450,6 +450,21 @@
   font-size: 0.8rem;
 }
 
+.footer kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.2rem;
+  padding: 0.1rem 0.35rem;
+  border-radius: 6px;
+  border: 1px solid var(--panel-border);
+  background: #f5f5f5;
+  color: #303030;
+  font-family: "IBM Plex Mono", "SFMono-Regular", ui-monospace, monospace;
+  font-size: 0.7rem;
+  line-height: 1;
+}
+
 .error-banner {
   background: #ffe8e8;
   color: #9c1c1c;

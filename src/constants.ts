@@ -1,0 +1,9 @@
+export const SEARCH_DEBOUNCE_MS = 100;
+export const DOUBLE_TAP_THRESHOLD_MS = 450;
+export const MAX_URL_PARAM_LENGTH = 1024;
+export const MAX_URL_QUERY_LENGTH = 4096;
+export const MAX_URL_NAME_LENGTH = 200;
+export const MAX_URL_TEXT_LENGTH = 50000;
+export const MAX_AUTHOR_LENGTH = 80;
+export const DEFAULT_AUTHOR_NAME = "You";
+export const DEFAULT_DIFF_STYLE = "split" as const;

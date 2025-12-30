@@ -1,9 +1,26 @@
-import { CommentSide } from "../types";
+import { COMMENT_SIDE } from "../types";
 import type { CommentThread, DraftLine } from "../types";
+import { reportError } from "../utils/telemetry";
+
+const formatCommentDate = (value: string) => {
+  const date = new Date(value);
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZoneName: "short",
+    }).format(date);
+  } catch (error) {
+    reportError(error, "comments.formatDate", { value });
+    return date.toLocaleString();
+  }
+};
 
 type CommentsPanelProps = {
   commentsEnabled: boolean;
   hasRepo: boolean;
+  loading: boolean;
+  saving: boolean;
   comments: CommentThread[];
   draftLine: DraftLine;
   draftBody: string;
@@ -16,6 +33,8 @@ type CommentsPanelProps = {
 export function CommentsPanel({
   commentsEnabled,
   hasRepo,
+  loading,
+  saving,
   comments,
   draftLine,
   draftBody,
@@ -38,12 +57,14 @@ export function CommentsPanel({
         <div className="empty-state">
           Comments require a repo to store in .ai-diff.
         </div>
+      ) : loading ? (
+        <div className="empty-state">Loading comments...</div>
       ) : draftLine ? (
         <div className="comment-editor">
           <div className="comment-meta">
             <span>
               {selectedFileLabel} - L{draftLine.line} -{" "}
-              {draftLine.side === CommentSide.Additions ? "+" : "-"}
+              {draftLine.side === COMMENT_SIDE.Additions ? "+" : "-"}
             </span>
           </div>
           <textarea
@@ -56,8 +77,12 @@ export function CommentsPanel({
             <button className="button" onClick={onCancelDraft}>
               Cancel
             </button>
-            <button className="button primary" onClick={onSaveDraft}>
-              Save
+            <button
+              className="button primary"
+              onClick={onSaveDraft}
+              disabled={saving}
+            >
+              {saving ? "Saving..." : "Save"}
             </button>
           </div>
         </div>
@@ -71,12 +96,12 @@ export function CommentsPanel({
               <span className="comment-author">{thread.author}</span>
               <span className="comment-line">
                 L{thread.line}{" "}
-                {thread.side === CommentSide.Additions ? "+" : "-"}
+                {thread.side === COMMENT_SIDE.Additions ? "+" : "-"}
               </span>
             </div>
             <p>{thread.body}</p>
             <span className="comment-date">
-              {new Date(thread.createdAt).toLocaleString()}
+              {thread.pending ? "Saving..." : formatCommentDate(thread.createdAt)}
             </span>
           </div>
         ))}

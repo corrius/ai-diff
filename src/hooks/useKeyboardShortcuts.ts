@@ -3,6 +3,8 @@ import type React from "react";
 import type { DiffFile } from "../types";
 import { getLineNodes } from "../utils/diffDom";
 
+import { DOUBLE_TAP_THRESHOLD_MS } from "../constants";
+
 type UseKeyboardShortcutsParams = {
   focusSearch: () => void;
   openJumpInput: () => void;
@@ -12,6 +14,7 @@ type UseKeyboardShortcutsParams = {
   selectFile: (file: DiffFile | null) => void;
   selectedFile: DiffFile | null;
   keyBufferRef: React.MutableRefObject<{ key: string; time: number } | null>;
+  closeWindow?: () => void;
 };
 
 export function useKeyboardShortcuts({
@@ -23,10 +26,16 @@ export function useKeyboardShortcuts({
   selectFile,
   selectedFile,
   keyBufferRef,
+  closeWindow,
 }: UseKeyboardShortcutsParams) {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) {
+        return;
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "w") {
+        event.preventDefault();
+        closeWindow?.();
         return;
       }
       const target = event.target as HTMLElement | null;
@@ -72,7 +81,7 @@ export function useKeyboardShortcuts({
       if (event.key === "g") {
         const now = Date.now();
         const buffer = keyBufferRef.current;
-        if (buffer?.key === "g" && now - buffer.time < 450) {
+        if (buffer?.key === "g" && now - buffer.time < DOUBLE_TAP_THRESHOLD_MS) {
           keyBufferRef.current = null;
           const root = getDiffRoot();
           if (!root) {
@@ -116,5 +125,6 @@ export function useKeyboardShortcuts({
     selectFile,
     selectedFile,
     keyBufferRef,
+    closeWindow,
   ]);
 }

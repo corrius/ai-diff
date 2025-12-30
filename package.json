@@ -12,6 +12,7 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "build": "tsc -b && vite build",
+    "typecheck": "tsc -b",
     "lint": "eslint .",
     "lint:rust": "cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings",
     "lint:all": "npm run lint && npm run lint:rust",
@@ -26,11 +27,11 @@
   "author": "AI Diff contributors",
   "repository": {
     "type": "git",
-    "url": "https://github.com/your-org/ai-diff"
+    "url": "https://github.com/corrius/ai-diff"
   },
-  "homepage": "https://github.com/your-org/ai-diff",
+  "homepage": "https://github.com/corrius/ai-diff",
   "bugs": {
-    "url": "https://github.com/your-org/ai-diff/issues"
+    "url": "https://github.com/corrius/ai-diff/issues"
   },
   "keywords": [
     "diff",
@@ -51,8 +52,8 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
-    "@playwright/test": "^1.55.0",
     "@eslint/js": "^9.39.1",
+    "@playwright/test": "^1.55.0",
     "@tauri-apps/cli": "^2.9.6",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.5",
@@ -62,6 +63,7 @@
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.4.24",
     "globals": "^16.5.0",
+    "jsdom": "^27.4.0",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.46.4",
     "vite": "^7.2.4",

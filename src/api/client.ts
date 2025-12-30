@@ -9,160 +9,364 @@ import {
   diffFilesResponseSchema,
   exportCommentsRequestSchema,
   refsResponseSchema,
+  startupContextSchema,
 } from "./schemas";
 import { z } from "zod";
-import type { CommentThread, DiffFile, StartupContext } from "../types";
+import type { CommentThread, DiffFile } from "../types";
+import { logEvent, reportError } from "../utils/telemetry";
+import { MAX_URL_PARAM_LENGTH } from "../constants";
 
-const apiBase =
-  (import.meta.env.VITE_AI_DIFF_API_BASE as string | undefined) ||
-  (typeof window !== "undefined" && window.location.origin.startsWith("http")
-    ? window.location.origin
-    : "http://localhost:8787");
+const isTopLevelWindow = () => {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  try {
+    return window.top === window;
+  } catch (error) {
+    if (import.meta.env.DEV) {
+      reportError(error, "api.topLevelWindow");
+    }
+    return false;
+  }
+};
 
-let tauriInvokeAvailable = true;
-let tauriFallbackWarned = false;
-
-async function safeInvoke<T>(
-  command: string,
-  payload?: Record<string, unknown>
-): Promise<T> {
-  if (tauriInvokeAvailable) {
-    try {
-      return await invoke<T>(command, payload);
-    } catch (error) {
-      tauriInvokeAvailable = false;
-      if (import.meta.env.DEV && !tauriFallbackWarned) {
-        tauriFallbackWarned = true;
-        console.warn("Tauri invoke failed, falling back to HTTP", error);
-      }
+const getApiBase = () => {
+  const configured = import.meta.env.VITE_AI_DIFF_API_BASE as string | undefined;
+  if (configured) {
+    return configured;
+  }
+  if (typeof window !== "undefined") {
+    const isHttp =
+      window.location.protocol === "http:" ||
+      window.location.protocol === "https:";
+    const isLocalhost =
+      window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1";
+    if (isHttp && (import.meta.env.DEV || isLocalhost || isTopLevelWindow())) {
+      return window.location.origin;
     }
   }
-  return await apiHttp<T>(command, payload);
-}
+  return "";
+};
 
-async function apiHttp<T>(
-  command: string,
-  payload?: Record<string, unknown>
-): Promise<T> {
-  const qs = (params: Record<string, unknown>) =>
-    new URLSearchParams(
-      Object.entries(params)
-        .filter(([, value]) => value !== undefined && value !== null)
-        .map(([key, value]) => [key, String(value)])
-    ).toString();
-  const request = async (input: string, init?: RequestInit) => {
-    const response = await fetch(input, init);
+const isTauriRuntime = () => {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  if (!("__TAURI_INTERNALS__" in window)) {
+    return false;
+  }
+  const protocol = window.location.protocol;
+  return protocol !== "http:" && protocol !== "https:";
+};
+const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
+const MIN_REQUEST_TIMEOUT_MS = 1000;
+const MAX_REQUEST_TIMEOUT_MS = 60000;
+
+const getRequestTimeoutMs = () => {
+  const raw = import.meta.env.VITE_AI_DIFF_REQUEST_TIMEOUT_MS;
+  if (!raw) {
+    return DEFAULT_REQUEST_TIMEOUT_MS;
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) {
+    return DEFAULT_REQUEST_TIMEOUT_MS;
+  }
+  return Math.min(
+    MAX_REQUEST_TIMEOUT_MS,
+    Math.max(MIN_REQUEST_TIMEOUT_MS, parsed)
+  );
+};
+export type RequestOptions = {
+  signal?: AbortSignal;
+};
+
+const HTTP_COMMANDS_REQUIRING_REPO = new Set([
+  "get_refs",
+  "get_commits",
+  "get_diff_files",
+  "get_diff_file",
+  "get_comments",
+]);
+const isSafeRepoParam = (value: unknown) => {
+  if (typeof value !== "string") {
+    return false;
+  }
+  if (!value || value.includes("\0")) {
+    return false;
+  }
+  if (value.length > MAX_URL_PARAM_LENGTH) {
+    return false;
+  }
+  return !value.split("/").includes("..");
+};
+const buildQueryString = (params: Record<string, unknown>) =>
+  new URLSearchParams(
+    Object.entries(params)
+      .filter(([, value]) => value !== undefined && value !== null)
+      .map(([key, value]) => [key, String(value)])
+  ).toString();
+
+const ensureValidRepo = (repo: string) => {
+  if (!isSafeRepoParam(repo)) {
+    throw new Error("Invalid repo parameter");
+  }
+};
+
+const requestJson = async (
+  input: string,
+  init: RequestInit | undefined,
+  options?: RequestOptions
+) => {
+  const controller = new AbortController();
+  const TIMEOUT_REASON = "timeout";
+  // Track timeout status so AbortError messages can be classified.
+  let didTimeout = false;
+  let timeoutId: ReturnType<typeof globalThis.setTimeout> | null = null;
+  const abortWithReason = (reason: unknown) => {
+    try {
+      controller.abort(reason);
+    } catch (error) {
+      reportError(error, "api.abort");
+      controller.abort();
+    }
+  };
+  const signal = options?.signal;
+  if (signal) {
+    if (signal.aborted) {
+      abortWithReason(signal.reason ?? "abort");
+    } else {
+      signal.addEventListener(
+        "abort",
+        () => {
+          if (timeoutId !== null) {
+            globalThis.clearTimeout(timeoutId);
+            timeoutId = null;
+          }
+          abortWithReason(signal.reason ?? "abort");
+        },
+        { once: true }
+      );
+    }
+  }
+  timeoutId = globalThis.setTimeout(
+    () => {
+      didTimeout = true;
+      timeoutId = null;
+      abortWithReason(TIMEOUT_REASON);
+    },
+    getRequestTimeoutMs()
+  );
+  try {
+    const response = await fetch(input, {
+      ...init,
+      mode: init?.mode ?? "same-origin",
+      signal: controller.signal,
+    });
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       const message = data?.error || `Request failed (${response.status})`;
       throw new Error(message);
     }
-    return (await response.json()) as T;
-  };
-  switch (command) {
-    case "get_startup_context":
-      return null as T;
-    case "get_config":
-      return await request(`${apiBase}/api/config`);
-    case "get_refs":
-      return await request(`${apiBase}/api/refs?${qs(payload || {})}`);
-    case "get_commits":
-      return await request(`${apiBase}/api/commits?${qs(payload || {})}`);
-    case "get_diff_files":
-      return await request(`${apiBase}/api/diff-files?${qs(payload || {})}`);
-    case "get_diff_file":
-      return await request(`${apiBase}/api/diff-file?${qs(payload || {})}`);
-    case "get_comments":
-      return await request(`${apiBase}/api/comments?${qs(payload || {})}`);
-    case "add_comment":
-      return await request(`${apiBase}/api/comments`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload || {}),
-      });
-    case "export_comments":
-      return {} as T;
-    default:
-      throw new Error(`Unknown command: ${command}`);
+    return await response.json();
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      if (didTimeout || controller.signal.reason === TIMEOUT_REASON) {
+        throw new Error("Request timed out");
+      }
+      throw new Error("Request aborted");
+    }
+    throw error;
+  } finally {
+    if (timeoutId !== null) {
+      // Clear timers once the request settles to avoid late aborts.
+      globalThis.clearTimeout(timeoutId);
+    }
+  }
+};
+
+async function safeInvoke(
+  command: string,
+  payload?: Record<string, unknown>,
+  options?: RequestOptions
+): Promise<unknown> {
+  if (!isTauriRuntime()) {
+    return await apiHttp(command, payload, options);
+  }
+  if (options?.signal?.aborted) {
+    throw new Error("Request aborted");
+  }
+  try {
+    return await invoke(command, payload);
+  } catch (error) {
+    const allowFallback =
+      import.meta.env.DEV && import.meta.env.VITE_AI_DIFF_TAURI_FALLBACK !== "0";
+    reportError(error, "api.invoke", { command, fallback: allowFallback });
+    if (allowFallback) {
+      logEvent("api.invoke.fallback", { command });
+      return await apiHttp(command, payload, options);
+    }
+    throw error instanceof Error ? error : new Error("Tauri invoke failed");
   }
 }
 
-function parse<T extends z.ZodTypeAny>(schema: T, data: unknown): z.infer<T> {
+function ensureApiBase() {
+  const apiBase = getApiBase();
+  if (!apiBase) {
+    throw new Error(
+      "HTTP API base URL is not configured. Set VITE_AI_DIFF_API_BASE or run with Tauri."
+    );
+  }
+  return apiBase;
+}
+
+async function apiHttp(
+  command: string,
+  payload?: Record<string, unknown>,
+  options?: RequestOptions
+): Promise<unknown> {
+  if (command === "get_startup_context") {
+    throw new Error("Startup context is only available in the Tauri app.");
+  }
+  if (command === "export_comments") {
+    throw new Error("Export on close is only available in the Tauri app.");
+  }
+  if (HTTP_COMMANDS_REQUIRING_REPO.has(command) && !isSafeRepoParam(payload?.repo)) {
+    throw new Error("Invalid repo parameter");
+  }
+  const apiBase = ensureApiBase();
+  const request = (input: string, init?: RequestInit) =>
+    requestJson(input, init, options);
+  const handlers: Record<string, () => Promise<unknown>> = {
+    get_config: () => request(`${apiBase}/api/config`),
+    get_refs: () => request(`${apiBase}/api/refs?${buildQueryString(payload || {})}`),
+    get_commits: () =>
+      request(`${apiBase}/api/commits?${buildQueryString(payload || {})}`),
+    get_diff_files: () =>
+      request(`${apiBase}/api/diff-files?${buildQueryString(payload || {})}`),
+    get_diff_file: () =>
+      request(`${apiBase}/api/diff-file?${buildQueryString(payload || {})}`),
+    get_comments: () =>
+      request(`${apiBase}/api/comments?${buildQueryString(payload || {})}`),
+    add_comment: () =>
+      request(`${apiBase}/api/comments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload || {}),
+      }),
+  };
+  const handler = handlers[command];
+  if (!handler) {
+    throw new Error(`Unknown command: ${command}`);
+  }
+  return await handler();
+}
+
+function parse<T extends z.ZodTypeAny>(
+  schema: T,
+  data: unknown,
+  context: string
+): z.infer<T> {
   const result = schema.safeParse(data);
   if (!result.success) {
-    throw new Error("Invalid API response");
+    reportError(result.error, "api.parse", { context });
+    throw new Error(`Invalid API response (${context})`);
   }
   return result.data;
 }
 
-export async function getConfig() {
-  const data = await safeInvoke<unknown>("get_config");
-  return parse(commentsEnabledSchema, data);
+export async function getConfig(options?: RequestOptions) {
+  const data = await safeInvoke("get_config", undefined, options);
+  return parse(commentsEnabledSchema, data, "config");
 }
 
-export async function getStartupContext() {
-  return await safeInvoke<StartupContext | null>("get_startup_context");
+export async function getStartupContext(options?: RequestOptions) {
+  const data = await safeInvoke("get_startup_context", undefined, options);
+  return parse(startupContextSchema, data, "startup");
 }
 
-export async function getRefs(repo: string) {
-  const data = await safeInvoke<unknown>("get_refs", { repo });
-  return parse(refsResponseSchema, data);
+export async function getRefs(repo: string, options?: RequestOptions) {
+  ensureValidRepo(repo);
+  const data = await safeInvoke("get_refs", { repo }, options);
+  return parse(refsResponseSchema, data, "refs");
 }
 
-export async function getCommits(repo: string, reference: string, limit = 50) {
-  const data = await safeInvoke<unknown>("get_commits", { repo, reference, limit });
-  return parse(commitsResponseSchema, data);
+export async function getCommits(
+  repo: string,
+  reference: string,
+  limit = 50,
+  options?: RequestOptions
+) {
+  ensureValidRepo(repo);
+  const data = await safeInvoke("get_commits", { repo, reference, limit }, options);
+  return parse(commitsResponseSchema, data, "commits");
 }
 
-export async function getDiffFiles(repo: string, base: string, head: string) {
-  const data = await safeInvoke<unknown>("get_diff_files", { repo, base, head });
-  const parsed = parse(diffFilesResponseSchema, data);
-  return parsed.files as DiffFile[];
+export async function getDiffFiles(
+  repo: string,
+  base: string,
+  head: string,
+  options?: RequestOptions
+) {
+  ensureValidRepo(repo);
+  const data = await safeInvoke("get_diff_files", { repo, base, head }, options);
+  const parsed = parse(diffFilesResponseSchema, data, "diff-files");
+  const files: DiffFile[] = parsed.files;
+  return files;
 }
 
 export async function getDiffFile(
   repo: string,
   base: string,
   head: string,
-  path: string
+  path: string,
+  options?: RequestOptions
 ) {
-  const data = await safeInvoke<unknown>("get_diff_file", {
+  ensureValidRepo(repo);
+  const data = await safeInvoke("get_diff_file", {
     repo,
     base,
     head,
     path,
-  });
-  return parse(diffFileResponseSchema, data);
+  }, options);
+  return parse(diffFileResponseSchema, data, "diff-file");
 }
 
 export async function getComments(
   repo: string,
   base: string,
   head: string,
-  file: string
+  file: string,
+  options?: RequestOptions
 ) {
-  const data = await safeInvoke<unknown>("get_comments", {
+  ensureValidRepo(repo);
+  const data = await safeInvoke("get_comments", {
     repo,
     base,
     head,
     file,
-  });
-  return parse(commentsResponseSchema, data);
+  }, options);
+  return parse(commentsResponseSchema, data, "comments");
 }
 
-export async function addComment(payload: z.infer<typeof addCommentRequestSchema>) {
+type AddCommentResponse = z.infer<typeof addCommentResponseSchema>;
+
+export async function addComment(
+  payload: z.infer<typeof addCommentRequestSchema>,
+  options?: RequestOptions
+): Promise<CommentThread> {
   const parsed = addCommentRequestSchema.parse(payload);
-  const data = await safeInvoke<unknown>("add_comment", parsed);
-  const response = parse(addCommentResponseSchema, data);
-  if ("thread" in response) {
-    return response.thread as CommentThread;
-  }
-  return response as CommentThread;
+  ensureValidRepo(parsed.repo);
+  const data = await safeInvoke("add_comment", parsed, options);
+  const response: AddCommentResponse = parse(addCommentResponseSchema, data, "add-comment");
+  return "thread" in response ? response.thread : response;
 }
 
 export async function exportComments(
-  payload: z.infer<typeof exportCommentsRequestSchema>
+  payload: z.infer<typeof exportCommentsRequestSchema>,
+  options?: RequestOptions
 ) {
   const parsed = exportCommentsRequestSchema.parse(payload);
-  await safeInvoke<void>("export_comments", parsed);
+  ensureValidRepo(parsed.repo);
+  await safeInvoke("export_comments", parsed, options);
 }

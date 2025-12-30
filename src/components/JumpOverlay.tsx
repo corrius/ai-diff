@@ -21,14 +21,15 @@ export function JumpOverlay({
   }, []);
 
   return (
-    <div className="jump-overlay">
-      <div className="jump-card">
-        <span>Go to line (:)</span>
+    <div className="jump-overlay" role="dialog" aria-modal="true">
+      <div className="jump-card" aria-labelledby="jump-title">
+        <span id="jump-title">Go to line (:)</span>
         <input
           ref={inputRef}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           placeholder="42, +42 or -42"
+          aria-describedby="jump-hint"
           onKeyDown={(event) => {
             if (event.key === "Escape") {
               onClose();
@@ -39,7 +40,9 @@ export function JumpOverlay({
             }
           }}
         />
-        <span className="jump-hint">Use + or - for diff side.</span>
+        <span className="jump-hint" id="jump-hint">
+          Use + or - for diff side.
+        </span>
       </div>
     </div>
   );

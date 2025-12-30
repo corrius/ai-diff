@@ -1,9 +1,32 @@
 import { z } from "zod";
-import { CommentSide } from "../types";
+import {
+  COMMENT_SIDE_VALUES,
+  DIFF_STATUS_VALUES,
+  RENAME_STATUS_REGEX,
+  VIEW_MODES,
+} from "../types";
+import type { DiffStatus } from "../types";
+import { MAX_AUTHOR_LENGTH } from "../constants";
 
 export const commentsEnabledSchema = z.object({
   commentsEnabled: z.boolean(),
 });
+
+export const startupContextSchema = z
+  .object({
+    mode: z.enum(VIEW_MODES),
+    repo: z.string().optional(),
+    base: z.string().optional(),
+    head: z.string().optional(),
+    file: z.string().optional(),
+    filePath: z.string().optional(),
+    name: z.string().optional(),
+    text: z.string().optional(),
+    exportPath: z.string().optional(),
+    exportStdout: z.boolean().optional(),
+    exportAll: z.boolean().optional(),
+  })
+  .nullable();
 
 export const refsResponseSchema = z.object({
   head: z.string(),
@@ -21,10 +44,24 @@ export const commitsResponseSchema = z.object({
   commits: z.array(commitSchema),
 });
 
+const diffStatusSchema = z.custom<DiffStatus>((value) => {
+  if (typeof value !== "string") {
+    return false;
+  }
+  if ((DIFF_STATUS_VALUES as readonly string[]).includes(value)) {
+    return true;
+  }
+  return RENAME_STATUS_REGEX.test(value);
+}, "Invalid diff status");
+
 export const diffFileSchema = z.object({
-  status: z.string(),
+  status: diffStatusSchema,
   path: z.string(),
-  oldPath: z.string().optional(),
+  oldPath: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? undefined),
 });
 
 export const diffFilesResponseSchema = z.object({
@@ -40,7 +77,7 @@ export const commentThreadSchema = z.object({
   base: z.string(),
   head: z.string(),
   file: z.string(),
-  side: z.nativeEnum(CommentSide),
+  side: z.enum(COMMENT_SIDE_VALUES),
   line: z.number(),
   author: z.string(),
   body: z.string(),
@@ -56,9 +93,10 @@ export const addCommentRequestSchema = z.object({
   base: z.string(),
   head: z.string(),
   file: z.string(),
-  side: z.nativeEnum(CommentSide),
+  side: z.enum(COMMENT_SIDE_VALUES),
   line: z.number(),
   body: z.string(),
+  author: z.string().max(MAX_AUTHOR_LENGTH).optional(),
 });
 
 export const addCommentResponseSchema = z.union([

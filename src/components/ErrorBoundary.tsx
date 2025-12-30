@@ -1,4 +1,5 @@
-import { Component, type ReactNode } from "react";
+import { Component, type ErrorInfo, type ReactNode } from "react";
+import { reportError } from "../utils/telemetry";
 
 type ErrorBoundaryProps = {
   children: ReactNode;
@@ -13,7 +14,12 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   state: ErrorBoundaryState = { hasError: false, message: "" };
 
   static getDerivedStateFromError(error: Error) {
+    reportError(error, "ui.errorBoundary");
     return { hasError: true, message: error.message || "Unexpected error" };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    reportError(error, "ui.errorBoundary", { componentStack: info.componentStack });
   }
 
   render() {

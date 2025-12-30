@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Keyboard-first diff review desk with inline comments"
 authors = ["AI Diff contributors"]
 license = "MIT"
-repository = "https://github.com/your-org/ai-diff"
+repository = "https://github.com/corrius/ai-diff"
 edition = "2021"
 rust-version = "1.77.2"
 
