@@ -81,6 +81,7 @@ export type StartupContext = {
   filePath?: string;
   name?: string;
   text?: string;
+  textTruncated?: boolean;
   exportPath?: string;
   exportStdout?: boolean;
   exportAll?: boolean;

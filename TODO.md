@@ -2,6 +2,90 @@
 
 Review follow-ups captured from the latest reviewer run:
 
+- [x] Allow repeated close shortcuts to flag close requests while a close is in progress.
+
+- [x] Validate git refs in adapter before building range strings.
+- [x] Remove timestamps from optimistic IDs to keep ordering stable.
+- [x] Add a close-in-progress guard around window close logic.
+
+- [x] Share Tauri runtime detection between API client and export-on-close.
+- [x] Add a note for onError ref usage in startup hook.
+- [x] Detect stdin truncation by peeking beyond the limit.
+
+- [x] Schedule app-ready fallback for repo-based startup contexts too.
+- [x] Strip path-like content from HTTP error messages.
+- [x] Improve Tauri run error diagnostics instead of expect().
+
+- [x] Add retry count context to startup fallback messaging.
+- [x] Add a startup text truncated flag across Rust/TS and surface a warning.
+- [x] Avoid scheduling timeouts when requests are already aborted.
+
+- [x] Skip startup retries on abort errors to avoid unnecessary requests.
+- [x] Guard comment save state updates after unmount.
+- [x] Cap stdin reads to prevent memory exhaustion.
+
+- [x] Sanitize API error messages returned from HTTP responses.
+- [x] Require explicit close after repeated export failures to avoid silent data loss.
+- [x] Validate URL text payloads for null bytes.
+
+- [x] Select fetch mode based on same-origin vs cross-origin requests.
+- [x] Track debounced search timeout with a ref for deterministic cleanup.
+- [x] Add git root path sanity checks in startup detection.
+
+- [x] Skip highlight class mutations for detached DOM nodes.
+- [x] Add a max retry delay cap for startup jitter.
+- [x] Log when stdout export is enabled by default.
+
+- [x] Add startup app-ready fallback timer when only repo params are supplied.
+- [x] Add active guard at startup retry entry.
+
+- [x] Clear tracked search highlights when rebuilding results to avoid stale DOM refs.
+- [x] Use ReturnType<typeof setTimeout> for startup retry timers.
+- [x] Extract fallback mode parsing into a helper.
+
+- [x] Stabilize startup error callbacks with a ref to avoid dependency churn.
+- [x] Document maximum startup retry delay expectations.
+- [x] Redact query strings in dev abort logging.
+
+- [x] Make startup retry delay accept an injectable random source.
+- [x] Consolidate error handlers into a memoized factory in App.
+- [x] Include error details when stdin reads fail.
+
+- [x] Add dev logging for AbortError contexts in the API client.
+- [x] Extract startup retry jitter into a helper for easier testing.
+- [x] Reorder comment save guard to avoid setting refs before checks.
+
+- [x] Increase startup retry delay floor and add guidance to fallback error message.
+- [x] Document nullable startup context in HTTP fallback path.
+- [x] Document base64 portability in Makefile.
+
+- [x] Avoid repeated DOM queries when clearing search highlights.
+- [x] Initialize optimistic ID seed up-front when no crypto entropy is available.
+
+- [x] Warn in DEV when optimistic IDs fall back to Math.random entropy.
+- [x] Ensure startup retry jitter never schedules a 0ms delay.
+- [x] Log a warning when --stdin cannot be read.
+
+- [x] Switch startup retry backoff to full jitter.
+- [x] Make Tauri fallback opt-in/opt-out mode explicit in logs.
+- [x] Simplify startup mode selection around explicit refs.
+
+- [x] Move optimistic ID fallback seed to per-ref storage to avoid module-level mutation.
+- [x] Add retry jitter to startup context backoff and update tests.
+- [x] Add Playwright timeout warnings for invalid env values.
+- [x] Cover non-Tauri runtime detection in API client tests.
+
+- [x] Restore dev fallback behavior for Tauri invoke failures while keeping an opt-out flag.
+- [x] Add user-visible startup fallback messaging after repeated startup context failures.
+- [x] Log HTTP startup context fallback for clearer diagnostics.
+- [x] Stabilize error callbacks to avoid rerender loops in diff mode.
+- [x] Document why same-origin HTTP base is accepted in dev and tests.
+- [x] Clarify the force-diff startup arg logic in Tauri.
+- [x] Make Playwright timeouts configurable via environment variables.
+- [x] Document manual keyboard event dispatch in E2E tests.
+- [x] Lazily initialize the optimistic ID fallback seed.
+- [x] Make README base64 encoding portable across GNU and BSD.
+
 - [x] Validate repo query params in the HTTP API adapter.
 - [x] Guard startup query string length before parsing.
 - [x] Document export-on-close retry behavior.

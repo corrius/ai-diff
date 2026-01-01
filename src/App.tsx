@@ -47,7 +47,7 @@ import {
   getStartupContext,
   getComments,
 } from "./api/client";
-import { createOptimisticId } from "./utils/id";
+import { createOptimisticId, createOptimisticIdState } from "./utils/id";
 import { startClosePoll } from "./utils/windowClose";
 
 const hasControlChars = (value: string) =>
@@ -57,6 +57,57 @@ const hasControlChars = (value: string) =>
   });
 const isSafeAuthor = (value: string) =>
   value.length <= MAX_AUTHOR_LENGTH && !hasControlChars(value);
+
+type InlineCommentEditorProps = {
+  draftBody: string;
+  saving: boolean;
+  onBodyChange: (value: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+};
+
+function InlineCommentEditor({
+  draftBody,
+  saving,
+  onBodyChange,
+  onSave,
+  onCancel,
+}: InlineCommentEditorProps) {
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && event.shiftKey) {
+      event.preventDefault();
+      onSave();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      onCancel();
+    }
+  };
+
+  return (
+    <div className="inline-comment-editor" onClick={(e) => e.stopPropagation()}>
+      <textarea
+        value={draftBody}
+        onChange={(e) => onBodyChange(e.target.value)}
+        onKeyDown={handleKeyDown}
+        placeholder="Add your comment... (Shift+Enter to save, Esc to cancel)"
+        rows={3}
+        autoFocus
+      />
+      <div className="inline-comment-actions">
+        <button className="button small" onClick={onCancel}>
+          Cancel
+        </button>
+        <button
+          className="button small primary"
+          onClick={onSave}
+          disabled={saving}
+        >
+          {saving ? "..." : "Save"}
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function App() {
   const {
@@ -106,8 +157,9 @@ function App() {
   const diffWrapperRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const keyBufferRef = useRef<{ key: string; time: number } | null>(null);
-  const optimisticIdRef = useRef<number>(0);
+  const optimisticIdRef = useRef(createOptimisticIdState());
   const closeTimeoutRef = useRef<(() => void) | null>(null);
+  const closeInProgressRef = useRef(false);
   const clearClosePoll = useCallback(() => {
     if (closeTimeoutRef.current) {
       closeTimeoutRef.current();
@@ -142,6 +194,22 @@ function App() {
     },
     [setError]
   );
+  const errorHandlers = useMemo(() => {
+    const makeHandlers = (source: string) => ({
+      onError: (message: string) => setErrorMessage(message, source),
+      onClear: () => clearError(source),
+    });
+    return {
+      refs: makeHandlers("refs"),
+      commits: makeHandlers("commits"),
+      files: makeHandlers("files"),
+      patch: makeHandlers("patch"),
+      comments: makeHandlers("comments"),
+      startup: {
+        onError: (message: string) => setErrorMessage(message, "startup"),
+      },
+    };
+  }, [clearError, setErrorMessage]);
   const handleExportError = useCallback(
     (message: string) => {
       setErrorMessage(message, "export");
@@ -155,7 +223,7 @@ function App() {
       : DEFAULT_AUTHOR_NAME;
 
   const getOptimisticId = useCallback(
-    () => createOptimisticId(optimisticIdRef),
+    () => createOptimisticId(optimisticIdRef.current),
     []
   );
 
@@ -197,19 +265,58 @@ function App() {
   }, [files, deferredFileFilter]);
 
   const lineAnnotations = useMemo<DiffLineAnnotation<CommentThread>[]>(() => {
-    return comments.map((thread) => ({
+    const annotations = comments.map((thread) => ({
       side: thread.side,
       lineNumber: thread.line,
       metadata: thread,
     }));
-  }, [comments]);
+    // Add draft annotation if editing
+    if (draftLine) {
+      annotations.push({
+        side: draftLine.side,
+        lineNumber: draftLine.line,
+        metadata: {
+          id: "__draft__",
+          base: commentBase,
+          head: commentHead,
+          file: commentFilePath || "",
+          side: draftLine.side,
+          line: draftLine.line,
+          author: commentAuthor,
+          body: "",
+          createdAt: "",
+          pending: true,
+        },
+      });
+    }
+    return annotations;
+  }, [comments, draftLine, commentBase, commentHead, commentFilePath, commentAuthor]);
 
   const fileLineAnnotations = useMemo<LineAnnotation<CommentThread>[]>(() => {
-    return comments.map((thread) => ({
+    const annotations = comments.map((thread) => ({
       lineNumber: thread.line,
       metadata: thread,
     }));
-  }, [comments]);
+    // Add draft annotation if editing
+    if (draftLine) {
+      annotations.push({
+        lineNumber: draftLine.line,
+        metadata: {
+          id: "__draft__",
+          base: commentBase,
+          head: commentHead,
+          file: commentFilePath || "",
+          side: draftLine.side,
+          line: draftLine.line,
+          author: commentAuthor,
+          body: "",
+          createdAt: "",
+          pending: true,
+        },
+      });
+    }
+    return annotations;
+  }, [comments, draftLine, commentBase, commentHead, commentFilePath, commentAuthor]);
 
   const getDiffElement = useCallback(() => {
     const wrapper = diffWrapperRef.current;
@@ -278,6 +385,14 @@ function App() {
           true;
       }
     };
+    if (closeInProgressRef.current) {
+      markCloseRequested();
+      return;
+    }
+    closeInProgressRef.current = true;
+    const finalizeClose = () => {
+      closeInProgressRef.current = false;
+    };
     const markClosed = () => {
       if (import.meta.env.DEV) {
         (window as Window & { __aiDiffClosed?: boolean }).__aiDiffClosed = true;
@@ -289,16 +404,19 @@ function App() {
         await getCurrentWindow().close();
         markCloseRequested();
         markClosed();
+        finalizeClose();
         return;
       } catch (error) {
         const reason =
           error instanceof Error && error.message ? ` (${error.message})` : "";
         setErrorMessage(`Close failed${reason}. Please retry.`, "window");
+        finalizeClose();
         return;
       }
     }
     if (typeof window.close !== "function") {
       setErrorMessage("Close request blocked by the browser.", "window");
+      finalizeClose();
       return;
     }
     window.close();
@@ -308,6 +426,7 @@ function App() {
       onClosed: () => {
         clearClosePoll();
         markClosed();
+        finalizeClose();
       },
       onBlocked: () => {
         clearClosePoll();
@@ -315,6 +434,7 @@ function App() {
           "Close request blocked by the browser. Use your window manager to close the app.",
           "window"
         );
+        finalizeClose();
       },
     });
   }, [clearClosePoll, setErrorMessage]);
@@ -337,6 +457,7 @@ function App() {
     setStartupFilePath,
     setSingleFile,
     setAppReady,
+    onError: errorHandlers.startup.onError,
   });
 
   useExportOnClose({
@@ -386,8 +507,8 @@ function App() {
     setBranches,
     setHeadRef,
     setBaseRef,
-    onError: (message) => setErrorMessage(message, "refs"),
-    onClearError: () => clearError("refs"),
+    onError: errorHandlers.refs.onError,
+    onClearError: errorHandlers.refs.onClear,
   });
 
   useCommitsLoader({
@@ -396,8 +517,8 @@ function App() {
     reference: headRef,
     refreshToken,
     setCommits: setHeadCommits,
-    onError: (message) => setErrorMessage(message, "commits"),
-    onClearError: () => clearError("commits"),
+    onError: errorHandlers.commits.onError,
+    onClearError: errorHandlers.commits.onClear,
   });
 
   useCommitsLoader({
@@ -406,8 +527,8 @@ function App() {
     reference: baseRef,
     refreshToken,
     setCommits: setBaseCommits,
-    onError: (message) => setErrorMessage(message, "commits"),
-    onClearError: () => clearError("commits"),
+    onError: errorHandlers.commits.onError,
+    onClearError: errorHandlers.commits.onClear,
   });
 
   useFilesLoader({
@@ -421,8 +542,8 @@ function App() {
     selectFile,
     dispatchDiff,
     dispatchComment,
-    onError: (message) => setErrorMessage(message, "files"),
-    onClearError: () => clearError("files"),
+    onError: errorHandlers.files.onError,
+    onClearError: errorHandlers.files.onClear,
   });
 
   usePatchLoader({
@@ -434,8 +555,8 @@ function App() {
     refreshToken,
     selectedFile,
     dispatchDiff,
-    onError: (message) => setErrorMessage(message, "patch"),
-    onClearError: () => clearError("patch"),
+    onError: errorHandlers.patch.onError,
+    onClearError: errorHandlers.patch.onClear,
   });
 
   useCommentsLoader({
@@ -446,8 +567,8 @@ function App() {
     filePath: commentFilePath || "",
     refreshToken,
     dispatchComment,
-    onError: (message) => setErrorMessage(message, "comments"),
-    onClearError: () => clearError("comments"),
+    onError: errorHandlers.comments.onError,
+    onClearError: errorHandlers.comments.onClear,
   });
 
   const handleLineNumberClick = useCallback(
@@ -484,6 +605,63 @@ function App() {
     [commentsActive]
   );
 
+  const handleDiffClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      if (!commentsActive) {
+        return;
+      }
+      // Use composedPath to handle shadow DOM
+      const path = event.nativeEvent.composedPath();
+      const target = path[0] as HTMLElement;
+      if (!target || typeof target.closest !== "function") {
+        return;
+      }
+      // Don't trigger if clicking on an annotation or interactive element
+      if (
+        target.closest(".annotation-card") ||
+        target.closest("button") ||
+        target.closest("textarea") ||
+        target.closest("input")
+      ) {
+        return;
+      }
+      // Find the line element from the click target
+      let lineElement: Element | null = null;
+      for (const el of path) {
+        if (el instanceof Element && el.hasAttribute?.("data-line")) {
+          lineElement = el;
+          break;
+        }
+      }
+      if (!lineElement) {
+        return;
+      }
+      // Get line number
+      const numberSpan = lineElement.querySelector("[data-line-number-content]");
+      if (!numberSpan || !numberSpan.textContent) {
+        return;
+      }
+      const lineNumber = parseInt(numberSpan.textContent, 10);
+      if (!Number.isFinite(lineNumber) || lineNumber <= 0) {
+        return;
+      }
+      // Get side (additions or deletions)
+      const lineType = lineElement.getAttribute("data-line-type") || "";
+      if (isDiffMode) {
+        if (!selectedFile) {
+          return;
+        }
+        const side: "additions" | "deletions" = lineType.includes("addition")
+          ? "additions"
+          : "deletions";
+        handleLineNumberClick(lineNumber, side);
+      } else {
+        handleFileLineClick(lineNumber);
+      }
+    },
+    [commentsActive, isDiffMode, selectedFile, handleLineNumberClick, handleFileLineClick]
+  );
+
   const { createComment: handleCreateComment, savingComment } =
     useCommentCreation({
       commentsActive,
@@ -498,8 +676,8 @@ function App() {
       addComment,
       getComments,
       dispatchComment,
-      onError: (message) => setErrorMessage(message, "comments"),
-      onClearError: () => clearError("comments"),
+      onError: errorHandlers.comments.onError,
+      onClearError: errorHandlers.comments.onClear,
       getErrorMessage,
     });
 
@@ -610,7 +788,7 @@ function App() {
             ) : !isDiffMode && !singleFile ? (
               <div className="empty-state">No document loaded.</div>
             ) : (
-              <div ref={diffWrapperRef}>
+              <div ref={diffWrapperRef} onClick={handleDiffClick}>
                 {isDiffMode ? (
                   <PatchDiff
                     className="diff-view"
@@ -622,6 +800,22 @@ function App() {
                         ? (annotation) => {
                             if (!annotation.metadata) {
                               return null;
+                            }
+                            // Render inline editor for draft
+                            if (annotation.metadata.id === "__draft__") {
+                              return (
+                                <InlineCommentEditor
+                                  draftBody={draftBody}
+                                  saving={savingComment}
+                                  onBodyChange={(value) =>
+                                    dispatchComment({ type: "setDraftBody", body: value })
+                                  }
+                                  onSave={handleCreateComment}
+                                  onCancel={() =>
+                                    dispatchComment({ type: "setDraftLine", line: null })
+                                  }
+                                />
+                              );
                             }
                             return (
                               <div className="annotation-card">
@@ -656,6 +850,22 @@ function App() {
                             if (!annotation.metadata) {
                               return null;
                             }
+                            // Render inline editor for draft
+                            if (annotation.metadata.id === "__draft__") {
+                              return (
+                                <InlineCommentEditor
+                                  draftBody={draftBody}
+                                  saving={savingComment}
+                                  onBodyChange={(value) =>
+                                    dispatchComment({ type: "setDraftBody", body: value })
+                                  }
+                                  onSave={handleCreateComment}
+                                  onCancel={() =>
+                                    dispatchComment({ type: "setDraftLine", line: null })
+                                  }
+                                />
+                              );
+                            }
                             return (
                               <div className="annotation-card">
                                 <div className="annotation-meta">
@@ -679,22 +889,8 @@ function App() {
           commentsEnabled={commentsEnabled}
           hasRepo={Boolean(repo)}
           loading={loadingComments}
-          saving={savingComment}
           comments={comments}
           draftLine={draftLine}
-          draftBody={draftBody}
-          onDraftBodyChange={(value) =>
-            dispatchComment({ type: "setDraftBody", body: value })
-          }
-          onCancelDraft={() =>
-            dispatchComment({ type: "setDraftLine", line: null })
-          }
-          onSaveDraft={handleCreateComment}
-          selectedFileLabel={
-            isDiffMode
-              ? selectedFile?.path || "No file selected"
-              : singleFile?.name || "Untitled document"
-          }
         />
       </main>
 

@@ -20,15 +20,30 @@ export function useSearch({
   const [searchResults, setSearchResults] = useState<HTMLElement[]>([]);
   const [searchIndex, setSearchIndex] = useState(0);
   const lastHighlightRef = useRef<HTMLElement | null>(null);
+  const highlightedNodesRef = useRef<Set<HTMLElement>>(new Set());
   const searchTermRef = useRef(searchTerm);
+  const debounceTimeoutRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(
+    null
+  );
 
   const focusSearch = useCallback(() => {
     searchInputRef.current?.focus();
     searchInputRef.current?.select();
   }, [searchInputRef]);
 
+  const clearHighlights = useCallback(() => {
+    highlightedNodesRef.current.forEach((node) => {
+      if (node.isConnected) {
+        node.classList.remove("ai-diff-search-hit");
+      }
+    });
+    highlightedNodesRef.current.clear();
+    lastHighlightRef.current = null;
+  }, []);
+
   const rebuildSearchResults = useCallback(
     (term: string) => {
+      clearHighlights();
       const root = getDiffRoot();
       if (!root || !term.trim()) {
         setSearchResults([]);
@@ -44,23 +59,8 @@ export function useSearch({
       setSearchResults(matches);
       setSearchIndex(0);
     },
-    [getDiffRoot]
+    [clearHighlights, getDiffRoot]
   );
-
-  const clearHighlights = useCallback(() => {
-    const lastHighlight = lastHighlightRef.current;
-    if (lastHighlight?.classList.contains("ai-diff-search-hit")) {
-      lastHighlight.classList.remove("ai-diff-search-hit");
-    }
-    lastHighlightRef.current = null;
-    const root = getDiffRoot();
-    if (!root) {
-      return;
-    }
-    Array.from(root.querySelectorAll(".ai-diff-search-hit")).forEach((node) => {
-      node.classList.remove("ai-diff-search-hit");
-    });
-  }, [getDiffRoot]);
 
   const highlightSearchResult = useCallback(
     (index: number) => {
@@ -70,8 +70,9 @@ export function useSearch({
       }
       clearHighlights();
       const target = searchResults[index];
-      if (target) {
+      if (target && target.isConnected) {
         target.classList.add("ai-diff-search-hit");
+        highlightedNodesRef.current.add(target);
         lastHighlightRef.current = target;
         target.scrollIntoView({ block: "center" });
       }
@@ -117,10 +118,18 @@ export function useSearch({
   }, [searchTerm]);
 
   useEffect(() => {
-    const timeout = window.setTimeout(() => {
+    if (debounceTimeoutRef.current !== null) {
+      globalThis.clearTimeout(debounceTimeoutRef.current);
+    }
+    debounceTimeoutRef.current = globalThis.setTimeout(() => {
       rebuildSearchResults(searchTerm);
     }, SEARCH_DEBOUNCE_MS);
-    return () => window.clearTimeout(timeout);
+    return () => {
+      if (debounceTimeoutRef.current !== null) {
+        globalThis.clearTimeout(debounceTimeoutRef.current);
+        debounceTimeoutRef.current = null;
+      }
+    };
   }, [rebuildSearchResults, searchTerm]);
 
   useEffect(() => {

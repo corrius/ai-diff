@@ -1,3 +1,5 @@
+import "@testing-library/jest-dom/vitest";
+
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
 }

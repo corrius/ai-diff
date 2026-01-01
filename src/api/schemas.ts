@@ -12,19 +12,24 @@ export const commentsEnabledSchema = z.object({
   commentsEnabled: z.boolean(),
 });
 
+// Helper to handle Rust Option<T> which serializes as null when None
+const nullableString = z.string().nullable().optional().transform(v => v ?? undefined);
+const nullableBoolean = z.boolean().nullable().optional().transform(v => v ?? undefined);
+
 export const startupContextSchema = z
   .object({
     mode: z.enum(VIEW_MODES),
-    repo: z.string().optional(),
-    base: z.string().optional(),
-    head: z.string().optional(),
-    file: z.string().optional(),
-    filePath: z.string().optional(),
-    name: z.string().optional(),
-    text: z.string().optional(),
-    exportPath: z.string().optional(),
-    exportStdout: z.boolean().optional(),
-    exportAll: z.boolean().optional(),
+    repo: nullableString,
+    base: nullableString,
+    head: nullableString,
+    file: nullableString,
+    filePath: nullableString,
+    name: nullableString,
+    text: nullableString,
+    textTruncated: nullableBoolean,
+    exportPath: nullableString,
+    exportStdout: nullableBoolean,
+    exportAll: nullableBoolean,
   })
   .nullable();
 
