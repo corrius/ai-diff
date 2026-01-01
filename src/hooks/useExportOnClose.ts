@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { reportError } from "../utils/telemetry";
+import { isTauriRuntime } from "../utils/tauri";
 
 type WindowHandle = Awaited<
   ReturnType<typeof import("@tauri-apps/api/window")["getCurrentWindow"]>
@@ -42,6 +43,7 @@ export function useExportOnClose({
   onError,
 }: UseExportParams) {
   const exportFailureCountRef = useRef(0);
+  const allowCloseWithoutExportRef = useRef(false);
   useEffect(() => {
     if (!enabled) {
       return;
@@ -59,10 +61,7 @@ export function useExportOnClose({
         }
       };
       try {
-        if (
-          typeof window === "undefined" ||
-          !("__TAURI_INTERNALS__" in window)
-        ) {
+        if (!isTauriRuntime()) {
           onError("Export on close is only available in the Tauri app.");
           return;
         }
@@ -75,6 +74,9 @@ export function useExportOnClose({
       }
       const attemptExport = async () => {
         try {
+          if (allowCloseWithoutExportRef.current) {
+            return true;
+          }
           if (repo && (commentFilePath || exportAll)) {
             await exportComments({
               repo,
@@ -87,6 +89,7 @@ export function useExportOnClose({
             });
           }
           exportFailureCountRef.current = 0;
+          allowCloseWithoutExportRef.current = false;
           return true;
         } catch (err) {
           exportFailureCountRef.current += 1;
@@ -97,8 +100,9 @@ export function useExportOnClose({
             attempt: exportFailureCountRef.current,
           });
           if (exportFailureCountRef.current >= MAX_EXPORT_FAILURES) {
-            onError(`${message} Closing without export.`);
-            return true;
+            allowCloseWithoutExportRef.current = true;
+            onError(`${message} Close again to exit without export.`);
+            return false;
           }
           onError(`${message} Close again to retry or force exit.`);
           return false;

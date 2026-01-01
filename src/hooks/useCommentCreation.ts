@@ -43,12 +43,14 @@ export function useCommentCreation({
 }: UseCommentCreationParams) {
   const [savingComment, setSavingComment] = useState(false);
   const savingRef = useRef(false);
+  const activeRef = useRef(true);
   const commentSaveRef = useRef(0);
   const commentSaveControllersRef = useRef(new Set<AbortController>());
 
   useEffect(() => {
     const controllers = commentSaveControllersRef.current;
     return () => {
+      activeRef.current = false;
       for (const controller of controllers) {
         controller.abort();
       }
@@ -56,16 +58,14 @@ export function useCommentCreation({
   }, []);
 
   const createComment = useCallback(async () => {
-    const wasSaving = savingRef.current;
-    savingRef.current = true;
-    if (wasSaving) {
+    if (savingRef.current) {
       onError("A comment save is already in progress. Please wait.");
       return;
     }
     if (!commentsActive || !commentFilePath || !draftLine || !draftBody.trim()) {
-      savingRef.current = false;
       return;
     }
+    savingRef.current = true;
     const controller = new AbortController();
     commentSaveControllersRef.current.add(controller);
     setSavingComment(true);
@@ -102,13 +102,6 @@ export function useCommentCreation({
           },
           { signal: controller.signal }
         );
-        if (
-          !savedThread.id ||
-          !savedThread.file ||
-          !Number.isFinite(savedThread.line)
-        ) {
-          throw new Error("Invalid comment response");
-        }
       } catch (err) {
         if (err instanceof Error && err.message === "Request aborted") {
           dispatchComment({ type: "removeComment", id: optimisticThread.id });
@@ -146,10 +139,12 @@ export function useCommentCreation({
       dispatchComment({ type: "setDraftBody", body: "" });
     } finally {
       commentSaveControllersRef.current.delete(controller);
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && activeRef.current) {
         setSavingComment(false);
       }
-      savingRef.current = false;
+      if (activeRef.current) {
+        savingRef.current = false;
+      }
     }
   }, [
     addComment,

@@ -43,21 +43,21 @@ const getApiBase = () => {
       window.location.hostname === "localhost" ||
       window.location.hostname === "127.0.0.1";
     if (isHttp && (import.meta.env.DEV || isLocalhost || isTopLevelWindow())) {
+      // Allow same-origin HTTP in dev/tests for browser and E2E usage.
       return window.location.origin;
     }
   }
   return "";
 };
 
-const isTauriRuntime = () => {
-  if (typeof window === "undefined") {
-    return false;
+const getFallbackMode = (flag: string | undefined) => {
+  if (flag === "0") {
+    return "disabled";
   }
-  if (!("__TAURI_INTERNALS__" in window)) {
-    return false;
+  if (flag === "1") {
+    return "forced";
   }
-  const protocol = window.location.protocol;
-  return protocol !== "http:" && protocol !== "https:";
+  return "auto";
 };
 const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
 const MIN_REQUEST_TIMEOUT_MS = 1000;
@@ -123,6 +123,7 @@ const requestJson = async (
   // Track timeout status so AbortError messages can be classified.
   let didTimeout = false;
   let timeoutId: ReturnType<typeof globalThis.setTimeout> | null = null;
+  let abortListener: (() => void) | null = null;
   const abortWithReason = (reason: unknown) => {
     try {
       controller.abort(reason);
@@ -133,21 +134,21 @@ const requestJson = async (
   };
   const signal = options?.signal;
   if (signal) {
-    if (signal.aborted) {
+    const handleAbort = () => {
+      if (timeoutId !== null) {
+        globalThis.clearTimeout(timeoutId);
+        timeoutId = null;
+      }
       abortWithReason(signal.reason ?? "abort");
-    } else {
-      signal.addEventListener(
-        "abort",
-        () => {
-          if (timeoutId !== null) {
-            globalThis.clearTimeout(timeoutId);
-            timeoutId = null;
-          }
-          abortWithReason(signal.reason ?? "abort");
-        },
-        { once: true }
-      );
+    };
+    abortListener = handleAbort;
+    signal.addEventListener("abort", handleAbort, { once: true });
+    if (signal.aborted) {
+      handleAbort();
     }
+  }
+  if (controller.signal.aborted) {
+    throw new Error("Request aborted");
   }
   timeoutId = globalThis.setTimeout(
     () => {
@@ -158,14 +159,37 @@ const requestJson = async (
     getRequestTimeoutMs()
   );
   try {
+    const defaultMode = (() => {
+      if (typeof window === "undefined") {
+        return "same-origin" as const;
+      }
+      try {
+        const resolved = new URL(input, window.location.origin);
+        return resolved.origin === window.location.origin ? "same-origin" : "cors";
+      } catch {
+        return "same-origin" as const;
+      }
+    })();
     const response = await fetch(input, {
       ...init,
-      mode: init?.mode ?? "same-origin",
+      mode: init?.mode ?? defaultMode,
       signal: controller.signal,
     });
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
-      const message = data?.error || `Request failed (${response.status})`;
+      const rawMessage = typeof data?.error === "string" ? data.error : "";
+      const sanitized = rawMessage
+        .replace(/(?:^|[\s"'`])([A-Za-z]:)?[/\\][\w./\\-]+/g, (match: string) => {
+          const trimmed = match.trimStart();
+          const parts = trimmed.split(/[/\\]/);
+          const filename = parts[parts.length - 1] || parts[parts.length - 2];
+          return match.slice(0, match.length - trimmed.length) + (filename || "[path]");
+        })
+        .trim();
+      const message =
+        sanitized && sanitized.length <= 200
+          ? sanitized
+          : `Request failed (${response.status})`;
       throw new Error(message);
     }
     return await response.json();
@@ -174,10 +198,20 @@ const requestJson = async (
       if (didTimeout || controller.signal.reason === TIMEOUT_REASON) {
         throw new Error("Request timed out");
       }
+      if (import.meta.env.DEV) {
+        const safeInput = input.split("?")[0];
+        reportError(error, "api.abort", {
+          input: safeInput,
+          reason: controller.signal.reason ?? "abort",
+        });
+      }
       throw new Error("Request aborted");
     }
     throw error;
   } finally {
+    if (signal && abortListener) {
+      signal.removeEventListener("abort", abortListener);
+    }
     if (timeoutId !== null) {
       // Clear timers once the request settles to avoid late aborts.
       globalThis.clearTimeout(timeoutId);
@@ -185,27 +219,30 @@ const requestJson = async (
   }
 };
 
+export function resetTauriInvokeState() {
+  // No-op, kept for test compatibility
+}
+
 async function safeInvoke(
   command: string,
   payload?: Record<string, unknown>,
   options?: RequestOptions
 ): Promise<unknown> {
-  if (!isTauriRuntime()) {
-    return await apiHttp(command, payload, options);
-  }
   if (options?.signal?.aborted) {
     throw new Error("Request aborted");
   }
   try {
     return await invoke(command, payload);
   } catch (error) {
+    const fallbackFlag = import.meta.env.VITE_AI_DIFF_TAURI_FALLBACK;
+    const fallbackMode = getFallbackMode(fallbackFlag);
     const allowFallback =
-      import.meta.env.DEV && import.meta.env.VITE_AI_DIFF_TAURI_FALLBACK !== "0";
-    reportError(error, "api.invoke", { command, fallback: allowFallback });
+      import.meta.env.DEV && fallbackMode !== "disabled" && Boolean(getApiBase());
     if (allowFallback) {
-      logEvent("api.invoke.fallback", { command });
+      logEvent("api.invoke.fallback", { command, fallbackMode });
       return await apiHttp(command, payload, options);
     }
+    reportError(error, "api.invoke", { command, fallback: false, fallbackMode });
     throw error instanceof Error ? error : new Error("Tauri invoke failed");
   }
 }
@@ -226,7 +263,12 @@ async function apiHttp(
   options?: RequestOptions
 ): Promise<unknown> {
   if (command === "get_startup_context") {
-    throw new Error("Startup context is only available in the Tauri app.");
+    // startupContextSchema is nullable; HTTP mode returns null to trigger URL parsing.
+    logEvent("startup.context.http", {
+      hasQuery:
+        typeof window !== "undefined" ? window.location.search.length > 0 : false,
+    });
+    return null;
   }
   if (command === "export_comments") {
     throw new Error("Export on close is only available in the Tauri app.");
@@ -357,7 +399,7 @@ export async function addComment(
 ): Promise<CommentThread> {
   const parsed = addCommentRequestSchema.parse(payload);
   ensureValidRepo(parsed.repo);
-  const data = await safeInvoke("add_comment", parsed, options);
+  const data = await safeInvoke("add_comment", { payload: parsed }, options);
   const response: AddCommentResponse = parse(addCommentResponseSchema, data, "add-comment");
   return "thread" in response ? response.thread : response;
 }
@@ -368,5 +410,5 @@ export async function exportComments(
 ) {
   const parsed = exportCommentsRequestSchema.parse(payload);
   ensureValidRepo(parsed.repo);
-  await safeInvoke("export_comments", parsed, options);
+  await safeInvoke("export_comments", { payload: parsed }, options);
 }

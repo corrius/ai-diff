@@ -20,28 +20,16 @@ type CommentsPanelProps = {
   commentsEnabled: boolean;
   hasRepo: boolean;
   loading: boolean;
-  saving: boolean;
   comments: CommentThread[];
   draftLine: DraftLine;
-  draftBody: string;
-  onDraftBodyChange: (value: string) => void;
-  onCancelDraft: () => void;
-  onSaveDraft: () => void;
-  selectedFileLabel: string;
 };
 
 export function CommentsPanel({
   commentsEnabled,
   hasRepo,
   loading,
-  saving,
   comments,
   draftLine,
-  draftBody,
-  onDraftBodyChange,
-  onCancelDraft,
-  onSaveDraft,
-  selectedFileLabel,
 }: CommentsPanelProps) {
   return (
     <aside className="panel comment-panel">
@@ -60,34 +48,12 @@ export function CommentsPanel({
       ) : loading ? (
         <div className="empty-state">Loading comments...</div>
       ) : draftLine ? (
-        <div className="comment-editor">
-          <div className="comment-meta">
-            <span>
-              {selectedFileLabel} - L{draftLine.line} -{" "}
-              {draftLine.side === COMMENT_SIDE.Additions ? "+" : "-"}
-            </span>
-          </div>
-          <textarea
-            value={draftBody}
-            onChange={(event) => onDraftBodyChange(event.target.value)}
-            placeholder="Add your comment..."
-            rows={5}
-          />
-          <div className="comment-actions">
-            <button className="button" onClick={onCancelDraft}>
-              Cancel
-            </button>
-            <button
-              className="button primary"
-              onClick={onSaveDraft}
-              disabled={saving}
-            >
-              {saving ? "Saving..." : "Save"}
-            </button>
-          </div>
+        <div className="empty-state muted">
+          Editing comment on line {draftLine.line} (
+          {draftLine.side === COMMENT_SIDE.Additions ? "+" : "-"}).
         </div>
       ) : (
-        <div className="empty-state">Select a line number to comment.</div>
+        <div className="empty-state">Click a line to add a comment.</div>
       )}
       <div className="comment-list">
         {comments.map((thread) => (

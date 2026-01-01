@@ -303,6 +303,7 @@
   --diffs-light-bg: #fffaf0;
   --diffs-light: #1d1b16;
   --diffs-min-number-column-width: 3ch;
+  --diffs-line-cursor: pointer;
 }
 
 .muted {
@@ -393,6 +394,34 @@
 
 .annotation-card p {
   margin: 0.4rem 0 0;
+}
+
+.inline-comment-editor {
+  background: var(--panel);
+  border-radius: 10px;
+  padding: 0.6rem;
+  border: 1px solid var(--panel-border);
+  margin: 0.3rem 0 0.6rem;
+  box-shadow: 0 6px 12px rgba(15, 12, 7, 0.12);
+}
+
+.inline-comment-editor textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 60px;
+  font-size: 0.85rem;
+  margin-bottom: 0.4rem;
+}
+
+.inline-comment-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+
+.button.small {
+  padding: 0.3rem 0.6rem;
+  font-size: 0.75rem;
 }
 
 .jump-overlay {
